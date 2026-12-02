@@ -265,7 +265,7 @@ async def _predict_hockey(session: AsyncSession) -> None:
 
             # Derive league name: euro games store tournament name in season,
             # NHL games store year like "20262027"
-            if game.external_id.startswith("eu_"):
+            if game.game_type == "euro":
                 league_name = game.season
             else:
                 league_name = "NHL"

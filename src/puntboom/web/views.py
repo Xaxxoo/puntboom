@@ -115,7 +115,7 @@ async def sport_page(
             )
         )
         .order_by(Prediction.match_date)
-        .limit(20)
+        .limit(200)
     )
     upcoming = upcoming_res.scalars().all()
 
@@ -129,7 +129,7 @@ async def sport_page(
             )
         )
         .order_by(Prediction.match_date.desc())
-        .limit(20)
+        .limit(50)
     )
     recent = recent_res.scalars().all()
 
@@ -154,7 +154,7 @@ async def predictions_page(
     preds_res = await session.execute(
         select(Prediction)
         .order_by(Prediction.match_date.desc())
-        .limit(100)
+        .limit(300)
     )
     predictions = preds_res.scalars().all()
 
@@ -211,15 +211,22 @@ async def performance_page(
 async def daily_page(
     request: Request,
     session: AsyncSession = Depends(get_session),
+    tz_offset: int = 0,
 ):
-    """Daily picks page — games to play today and upcoming."""
+    """Daily picks page — games to play today and upcoming.
+
+    tz_offset: minutes *behind* UTC (e.g. US-Pacific = 480).
+    The JS on the page auto-redirects with the browser's offset.
+    """
     now = datetime.now(timezone.utc)
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    local_offset = timedelta(minutes=-tz_offset)
+    local_now = now + local_offset
+    today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0) - local_offset
     today_end = today_start + timedelta(days=1)
     tomorrow_end = today_start + timedelta(days=2)
     week_end = today_start + timedelta(days=14)
 
-    # Today's picks
+    # Today's picks (unsettled)
     today_res = await session.execute(
         select(Prediction)
         .where(
@@ -232,6 +239,20 @@ async def daily_page(
         .order_by(Prediction.match_date)
     )
     today_picks = today_res.scalars().all()
+
+    # Today's completed results
+    results_res = await session.execute(
+        select(Prediction)
+        .where(
+            and_(
+                Prediction.actual_outcome.isnot(None),
+                Prediction.match_date >= today_start,
+                Prediction.match_date < today_end,
+            )
+        )
+        .order_by(Prediction.match_date)
+    )
+    today_results = results_res.scalars().all()
 
     # Tomorrow's picks
     tomorrow_res = await session.execute(
@@ -268,26 +289,32 @@ async def daily_page(
             grouped.setdefault(p.sport, []).append(p)
         return grouped
 
-    # Group upcoming by date then sport
+    # Group upcoming by date then sport (use local day boundaries)
     def group_by_date(picks):
         grouped = {}
         for p in picks:
-            day_label = p.match_date.strftime("%A, %b %d")
+            local_dt = p.match_date + local_offset
+            day_label = local_dt.strftime("%A, %b %d")
             grouped.setdefault(day_label, []).append(p)
         return grouped
+
+    local_today = today_start + local_offset
+    local_tomorrow = today_end + local_offset
 
     return templates.TemplateResponse(
         request,
         "daily.html",
         {
             "today": group_by_sport(today_picks),
+            "today_results": group_by_sport(today_results),
+            "today_results_count": len(today_results),
             "tomorrow": group_by_sport(tomorrow_picks),
             "upcoming": group_by_date(upcoming_picks),
             "today_count": len(today_picks),
             "tomorrow_count": len(tomorrow_picks),
             "upcoming_count": len(upcoming_picks),
-            "today_date": today_start,
-            "tomorrow_date": today_end,
+            "today_date": local_today,
+            "tomorrow_date": local_tomorrow,
             "sports": SPORTS,
         },
     )

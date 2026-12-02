@@ -167,6 +167,65 @@
     {% endif %}
 </div>
 
+<!-- Today's Results -->
+{% if today_results %}
+<div class="mb-8">
+    <div class="flex items-center gap-3 mb-3">
+        <h2 class="text-xl font-bold text-gray-400">Today's Results</h2>
+        <span class="ml-auto px-3 py-1 rounded-full text-xs font-bold bg-gray-700 text-gray-300">{{ today_results_count }} settled</span>
+    </div>
+
+    {% for sport_key, picks in today_results.items() %}
+    {% set sport_info = sports | selectattr('key', 'equalto', sport_key) | first %}
+    <div class="bg-gray-900 rounded-xl border border-gray-800/50 p-5 mb-3">
+        <h3 class="text-sm font-semibold mb-3 text-gray-500">{{ sport_info.icon if sport_info else '' }} {{ sport_key | capitalize }}</h3>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="text-gray-500 border-b border-gray-800 text-xs uppercase tracking-wider">
+                        <th class="text-left py-3 px-2">Time</th>
+                        <th class="text-left py-3 px-2">Match</th>
+                        <th class="text-left py-3 px-2 hidden sm:table-cell">League</th>
+                        <th class="text-left py-3 px-2">Pick</th>
+                        <th class="text-center py-3 px-2">Result</th>
+                        <th class="text-center py-3 px-2">Score</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pred in picks %}
+                    <tr class="border-b border-gray-800/50 {% if pred.is_correct %}bg-emerald-900/10{% else %}bg-red-900/10{% endif %}">
+                        <td class="py-3 px-2 font-mono text-gray-500 text-xs whitespace-nowrap">
+                            <span class="local-time" data-utc="{{ pred.match_date.isoformat() if pred.match_date else '' }}" data-format="time">{{ pred.match_date.strftime('%H:%M') if pred.match_date else 'TBD' }}</span>
+                        </td>
+                        <td class="py-3 px-2">
+                            <span class="text-gray-300">{{ pred.home_team }}</span>
+                            <span class="text-gray-600 mx-1">v</span>
+                            <span class="text-gray-300">{{ pred.away_team }}</span>
+                        </td>
+                        <td class="py-3 px-2 text-gray-600 text-xs hidden sm:table-cell">{{ pred.league or '-' }}</td>
+                        <td class="py-3 px-2">
+                            <span class="text-xs text-gray-400">{{ outcome_label(pred) }}</span>
+                        </td>
+                        <td class="py-3 px-2 text-center">
+                            {% if pred.is_correct %}
+                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-500/20 text-emerald-400">HIT</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-red-500/20 text-red-400">MISS</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3 px-2 text-center text-gray-400 text-xs font-mono">
+                            {{ pred.actual_outcome or '-' }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
 <!-- Tomorrow's Picks -->
 <div class="mb-8">
     <div class="flex items-center gap-3 mb-3">
@@ -241,6 +300,16 @@
 
 {% block scripts %}
 <script>
+// Auto-apply browser timezone offset if not already in URL
+(function() {
+    var offset = new Date().getTimezoneOffset();
+    var params = new URLSearchParams(window.location.search);
+    if (!params.has('tz_offset') || parseInt(params.get('tz_offset')) !== offset) {
+        params.set('tz_offset', offset);
+        window.location.replace(window.location.pathname + '?' + params.toString());
+    }
+})();
+
 document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('th[data-sort]').forEach(function(th) {
         th.addEventListener('click', function() {
