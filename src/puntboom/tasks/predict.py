@@ -20,6 +20,7 @@ from puntboom.features.football import build_football_features
 from puntboom.features.basketball import build_basketball_features
 from puntboom.features.hockey import build_hockey_features
 from puntboom.features.tennis import build_tennis_features
+from puntboom.features.odds_lookup import get_match_odds
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +91,16 @@ async def _predict_football(session: AsyncSession) -> None:
             continue
 
         try:
+            # Look up real bookmaker odds
+            real_odds = await get_match_odds(
+                session, "football", home_team.name, away_team.name, match.match_date
+            )
+
             features = await build_football_features(
-                session, home_team, away_team, match.match_date
+                session, home_team, away_team, match.match_date,
+                odds_home=real_odds["odds_home"],
+                odds_draw=real_odds["odds_draw"],
+                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:
@@ -126,6 +135,7 @@ async def _predict_football(session: AsyncSession) -> None:
                 away_avg_scored=features.get("away_goals_avg"),
                 home_avg_conceded=features.get("home_conceded_avg"),
                 away_avg_conceded=features.get("away_conceded_avg"),
+                real_odds=real_odds,
             )
         except Exception:
             logger.exception(f"Failed to predict football match {match.external_id}")
@@ -138,6 +148,16 @@ async def _predict_basketball(session: AsyncSession) -> None:
     if not predictor.load():
         logger.warning("No basketball model available")
         return
+
+    totals_predictor = TotalsPredictor("basketball")
+    has_totals = totals_predictor.load()
+    if not has_totals:
+        logger.warning("No basketball totals model — O/U predictions will be skipped")
+
+    totals_classifier = TotalsClassifier("basketball")
+    has_classifier = totals_classifier.load()
+    if not has_classifier:
+        logger.info("No basketball O/U classifier — falling back to regression only")
 
     now = datetime.now(timezone.utc)
     result = await session.execute(
@@ -174,16 +194,40 @@ async def _predict_basketball(session: AsyncSession) -> None:
             continue
 
         try:
+            # Look up real bookmaker odds
+            real_odds = await get_match_odds(
+                session, "basketball", home_team.name, away_team.name, game.game_date
+            )
+
             features = await build_basketball_features(
-                session, home_team, away_team, game.game_date
+                session, home_team, away_team, game.game_date,
+                odds_home=real_odds["odds_home"],
+                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:
                 continue
 
+            # Basketball totals with 224.5 line
+            totals = None
+            if has_totals:
+                totals = totals_predictor.predict(features, line=224.5)
+            if has_classifier and totals:
+                cls_pred = totals_classifier.predict(features)
+                if cls_pred:
+                    totals["prob_over"] = cls_pred["prob_over"]
+                    totals["prob_under"] = cls_pred["prob_under"]
+                    totals["prediction"] = cls_pred["prediction"]
+
             _save_prediction(
                 session, "basketball", game.external_id, game.game_date,
                 home_team.name, away_team.name, probs,
+                league="NBA", totals=totals, total_line_override=224.5,
+                home_avg_scored=features.get("home_ppg"),
+                away_avg_scored=features.get("away_ppg"),
+                home_avg_conceded=features.get("home_opp_ppg"),
+                away_avg_conceded=features.get("away_opp_ppg"),
+                real_odds=real_odds,
             )
         except Exception:
             logger.exception(f"Failed to predict basketball game {game.external_id}")
@@ -245,8 +289,15 @@ async def _predict_hockey(session: AsyncSession) -> None:
             continue
 
         try:
+            # Look up real bookmaker odds
+            real_odds = await get_match_odds(
+                session, "hockey", home_team.name, away_team.name, game.game_date
+            )
+
             features = await build_hockey_features(
-                session, home_team, away_team, game.game_date
+                session, home_team, away_team, game.game_date,
+                odds_home=real_odds["odds_home"],
+                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:
@@ -278,6 +329,7 @@ async def _predict_hockey(session: AsyncSession) -> None:
                 away_avg_scored=features.get("away_goals_per_game"),
                 home_avg_conceded=features.get("home_goals_against_avg"),
                 away_avg_conceded=features.get("away_goals_against_avg"),
+                real_odds=real_odds,
             )
         except Exception:
             logger.exception(f"Failed to predict hockey game {game.external_id}")
@@ -367,6 +419,7 @@ def _save_prediction(
     away_avg_scored: float | None = None,
     home_avg_conceded: float | None = None,
     away_avg_conceded: float | None = None,
+    real_odds: dict[str, float | None] | None = None,
 ) -> None:
     """Create and save a Prediction record."""
     prob_home = probs.get("H", 0.0)
@@ -381,14 +434,15 @@ def _save_prediction(
     predicted = max(outcomes, key=outcomes.get)
     confidence = outcomes[predicted]
 
-    # Placeholder odds (would come from odds snapshots in production)
-    # For now, use implied probability inverse as rough odds
-    odds_home = 1.0 / prob_home if prob_home > 0.05 else None
-    odds_draw = 1.0 / prob_draw if prob_draw and prob_draw > 0.05 else None
-    odds_away = 1.0 / prob_away if prob_away > 0.05 else None
+    # Use real bookmaker odds when available, otherwise leave as None
+    odds_home = real_odds.get("odds_home") if real_odds else None
+    odds_draw = real_odds.get("odds_draw") if real_odds else None
+    odds_away = real_odds.get("odds_away") if real_odds else None
 
-    # Value bet check
-    pred_odds = odds_home if predicted == "H" else (odds_draw if predicted == "D" else odds_away)
+    # Value bet and EV calculations only make sense with real odds
+    pred_odds = None
+    if real_odds:
+        pred_odds = odds_home if predicted == "H" else (odds_draw if predicted == "D" else odds_away)
     ev = expected_value(confidence, pred_odds) if pred_odds else 0.0
     is_vb = is_value_bet(confidence, pred_odds) if pred_odds else False
     kelly = kelly_stake_amount(confidence, pred_odds, settings.default_bankroll) if pred_odds and pred_odds > 1 else 0.0

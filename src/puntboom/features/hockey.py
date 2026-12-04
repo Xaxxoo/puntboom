@@ -16,7 +16,7 @@ from puntboom.features.base import (
 from puntboom.features.elo import EloRatingSystem
 from puntboom.models.hockey import HockeyGame, HockeyTeam
 
-elo_system = EloRatingSystem(k_factor=20.0, home_advantage=40.0)
+elo_system = EloRatingSystem(k_factor=20.0, home_advantage=15.0)
 
 
 async def get_team_history(

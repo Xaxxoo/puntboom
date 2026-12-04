@@ -7,6 +7,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from puntboom.database import async_session
+from puntboom.features.elo_updater import update_all_elo_ratings
 from puntboom.models.prediction import Prediction
 from puntboom.models.football import FootballMatch
 from puntboom.models.basketball import BasketballGame
@@ -28,6 +29,11 @@ async def settle_all() -> dict:
 
     total = sum(results.values())
     logger.info(f"Settled {total} predictions: {results}")
+
+    # Update ELO ratings after settlement so they reflect newly finished games
+    if total > 0:
+        await update_all_elo_ratings()
+
     return results
 
 
@@ -108,6 +114,19 @@ async def _settle_basketball(session: AsyncSession, results: dict) -> None:
 
         pred.actual_outcome = game.result
         pred.is_correct = pred.predicted_outcome == game.result
+
+        # Settle O/U
+        if (
+            game.home_score is not None
+            and game.away_score is not None
+            and pred.total_line is not None
+        ):
+            total_points = game.home_score + game.away_score
+            actual_ou = "Over" if total_points > pred.total_line else "Under"
+            pred.actual_total = actual_ou
+            if pred.predicted_total:
+                pred.is_total_correct = pred.predicted_total == actual_ou
+
         results["basketball"] += 1
 
 
