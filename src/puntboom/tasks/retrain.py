@@ -12,7 +12,6 @@ from puntboom.features.football import build_football_features, match_results_fo
 from puntboom.features.basketball import build_basketball_features
 from puntboom.features.hockey import build_hockey_features
 from puntboom.features.tennis import build_tennis_features
-from puntboom.features.odds_lookup import preload_sport_odds, lookup_odds
 from puntboom.ml.trainer import train_sport_model, train_totals_model, train_totals_classifier
 from puntboom.ml.registry import ModelRegistry
 from puntboom.models.football import FootballMatch, FootballTeam
@@ -126,8 +125,6 @@ async def _build_football_dataset(
     session: AsyncSession,
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Build training dataset for football."""
-    odds_cache = await preload_sport_odds(session, "football")
-
     result = await session.execute(
         select(FootballMatch)
         .where(FootballMatch.status == "FINISHED", FootballMatch.result.isnot(None))
@@ -151,12 +148,8 @@ async def _build_football_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_football_features(
                 session, home_team, away_team, match.match_date,
-                odds_home=odds["odds_home"],
-                odds_draw=odds["odds_draw"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(match.result)
@@ -169,8 +162,6 @@ async def _build_football_dataset(
 async def _build_basketball_dataset(
     session: AsyncSession,
 ) -> tuple[pd.DataFrame, pd.Series]:
-    odds_cache = await preload_sport_odds(session, "basketball")
-
     result = await session.execute(
         select(BasketballGame)
         .where(BasketballGame.status == "FINISHED", BasketballGame.result.isnot(None))
@@ -194,11 +185,8 @@ async def _build_basketball_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_basketball_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=odds["odds_home"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(game.result)
@@ -215,8 +203,6 @@ async def _build_basketball_totals_dataset(
 
     Labels are total points (home_score + away_score).
     """
-    odds_cache = await preload_sport_odds(session, "basketball")
-
     result = await session.execute(
         select(BasketballGame)
         .where(
@@ -244,11 +230,8 @@ async def _build_basketball_totals_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_basketball_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=odds["odds_home"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(game.home_score + game.away_score)
@@ -261,8 +244,6 @@ async def _build_basketball_totals_dataset(
 async def _build_hockey_dataset(
     session: AsyncSession,
 ) -> tuple[pd.DataFrame, pd.Series]:
-    odds_cache = await preload_sport_odds(session, "hockey")
-
     result = await session.execute(
         select(HockeyGame)
         .where(HockeyGame.status == "FINISHED", HockeyGame.result.isnot(None))
@@ -286,11 +267,8 @@ async def _build_hockey_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_hockey_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=odds["odds_home"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(game.result)
@@ -346,8 +324,6 @@ async def _build_football_totals_dataset(
 
     Labels are total goals (home_score + away_score).
     """
-    odds_cache = await preload_sport_odds(session, "football")
-
     result = await session.execute(
         select(FootballMatch)
         .where(
@@ -375,12 +351,8 @@ async def _build_football_totals_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_football_features(
                 session, home_team, away_team, match.match_date,
-                odds_home=odds["odds_home"],
-                odds_draw=odds["odds_draw"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(match.home_score + match.away_score)
@@ -397,8 +369,6 @@ async def _build_hockey_totals_dataset(
 
     Labels are total goals (home_score + away_score).
     """
-    odds_cache = await preload_sport_odds(session, "hockey")
-
     result = await session.execute(
         select(HockeyGame)
         .where(
@@ -426,11 +396,8 @@ async def _build_hockey_totals_dataset(
             continue
 
         try:
-            odds = lookup_odds(odds_cache, home_team.name, away_team.name)
             features = await build_hockey_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=odds["odds_home"],
-                odds_away=odds["odds_away"],
             )
             rows.append(features)
             labels.append(game.home_score + game.away_score)

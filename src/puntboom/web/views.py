@@ -301,6 +301,52 @@ async def daily_page(
     local_today = today_start + local_offset
     local_tomorrow = today_end + local_offset
 
+    # Accuracy stats (all-time settled predictions)
+    accuracy = {"sports": {}, "total": 0, "correct": 0, "ou_total": 0, "ou_correct": 0}
+    for sport in SPORTS:
+        key = sport["key"]
+        total_res = await session.execute(
+            select(func.count(Prediction.id)).where(
+                Prediction.sport == key, Prediction.actual_outcome.isnot(None)
+            )
+        )
+        correct_res = await session.execute(
+            select(func.count(Prediction.id)).where(
+                Prediction.sport == key, Prediction.is_correct == True  # noqa: E712
+            )
+        )
+        ou_total_res = await session.execute(
+            select(func.count(Prediction.id)).where(
+                Prediction.sport == key, Prediction.actual_total.isnot(None)
+            )
+        )
+        ou_correct_res = await session.execute(
+            select(func.count(Prediction.id)).where(
+                Prediction.sport == key, Prediction.is_total_correct == True  # noqa: E712
+            )
+        )
+        t = total_res.scalar() or 0
+        c = correct_res.scalar() or 0
+        ot = ou_total_res.scalar() or 0
+        oc = ou_correct_res.scalar() or 0
+        if t > 0:
+            accuracy["sports"][key] = {
+                "total": t, "correct": c,
+                "pct": round(c / t * 100, 1),
+                "ou_total": ot, "ou_correct": oc,
+                "ou_pct": round(oc / max(ot, 1) * 100, 1) if ot > 0 else None,
+            }
+            accuracy["total"] += t
+            accuracy["correct"] += c
+            accuracy["ou_total"] += ot
+            accuracy["ou_correct"] += oc
+    if accuracy["total"] > 0:
+        accuracy["pct"] = round(accuracy["correct"] / accuracy["total"] * 100, 1)
+        accuracy["ou_pct"] = (
+            round(accuracy["ou_correct"] / accuracy["ou_total"] * 100, 1)
+            if accuracy["ou_total"] > 0 else None
+        )
+
     return templates.TemplateResponse(
         request,
         "daily.html",
@@ -316,6 +362,7 @@ async def daily_page(
             "today_date": local_today,
             "tomorrow_date": local_tomorrow,
             "sports": SPORTS,
+            "accuracy": accuracy,
         },
     )
 

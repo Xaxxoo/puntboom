@@ -91,16 +91,13 @@ async def _predict_football(session: AsyncSession) -> None:
             continue
 
         try:
-            # Look up real bookmaker odds
+            # Look up real bookmaker odds (for display/value bets, not features)
             real_odds = await get_match_odds(
                 session, "football", home_team.name, away_team.name, match.match_date
             )
 
             features = await build_football_features(
                 session, home_team, away_team, match.match_date,
-                odds_home=real_odds["odds_home"],
-                odds_draw=real_odds["odds_draw"],
-                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:
@@ -194,15 +191,13 @@ async def _predict_basketball(session: AsyncSession) -> None:
             continue
 
         try:
-            # Look up real bookmaker odds
+            # Look up real bookmaker odds (for display/value bets, not features)
             real_odds = await get_match_odds(
                 session, "basketball", home_team.name, away_team.name, game.game_date
             )
 
             features = await build_basketball_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=real_odds["odds_home"],
-                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:
@@ -289,15 +284,13 @@ async def _predict_hockey(session: AsyncSession) -> None:
             continue
 
         try:
-            # Look up real bookmaker odds
+            # Look up real bookmaker odds (for display/value bets, not features)
             real_odds = await get_match_odds(
                 session, "hockey", home_team.name, away_team.name, game.game_date
             )
 
             features = await build_hockey_features(
                 session, home_team, away_team, game.game_date,
-                odds_home=real_odds["odds_home"],
-                odds_away=real_odds["odds_away"],
             )
             probs = predictor.predict(features)
             if not probs:

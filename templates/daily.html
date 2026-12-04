@@ -135,6 +135,56 @@
     </div>
 </div>
 
+<!-- Accuracy Tracker -->
+{% if accuracy.total > 0 %}
+<div class="mb-8">
+    <div class="flex items-center gap-3 mb-3">
+        <h2 class="text-xl font-bold text-gray-300">Track Record</h2>
+        <span class="text-sm text-gray-500">{{ accuracy.total }} settled</span>
+    </div>
+
+    <div class="bg-gray-900 rounded-xl border border-gray-800 p-5">
+        <!-- Combined headline -->
+        <div class="flex flex-wrap items-baseline gap-x-6 gap-y-2 mb-4">
+            <div>
+                <span class="text-3xl font-bold {% if accuracy.pct >= 55 %}text-emerald-400{% elif accuracy.pct >= 45 %}text-yellow-400{% else %}text-red-400{% endif %}">{{ accuracy.pct }}%</span>
+                <span class="text-sm text-gray-500 ml-1">winner ({{ accuracy.correct }}/{{ accuracy.total }})</span>
+            </div>
+            {% if accuracy.ou_pct is not none %}
+            <div>
+                <span class="text-3xl font-bold {% if accuracy.ou_pct >= 55 %}text-emerald-400{% elif accuracy.ou_pct >= 45 %}text-yellow-400{% else %}text-red-400{% endif %}">{{ accuracy.ou_pct }}%</span>
+                <span class="text-sm text-gray-500 ml-1">O/U ({{ accuracy.ou_correct }}/{{ accuracy.ou_total }})</span>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Per-sport breakdown -->
+        <div class="grid grid-cols-1 sm:grid-cols-{{ accuracy.sports | length }} gap-3">
+            {% for key, s in accuracy.sports.items() %}
+            {% set sport_info = sports | selectattr('key', 'equalto', key) | first %}
+            <div class="bg-gray-800/50 rounded-lg p-3">
+                <div class="text-xs text-gray-500 mb-2">{{ sport_info.icon if sport_info else '' }} {{ key | capitalize }}</div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-lg font-bold {% if s.pct >= 55 %}text-emerald-400{% elif s.pct >= 45 %}text-yellow-400{% else %}text-red-400{% endif %}">{{ s.pct }}%</span>
+                    <span class="text-xs text-gray-500">{{ s.correct }}/{{ s.total }}</span>
+                </div>
+                <!-- accuracy bar -->
+                <div class="w-full h-1.5 bg-gray-700 rounded-full mt-1.5 overflow-hidden">
+                    <div class="h-full rounded-full {% if s.pct >= 55 %}bg-emerald-500{% elif s.pct >= 45 %}bg-yellow-500{% else %}bg-red-500{% endif %}" style="width: {{ s.pct }}%"></div>
+                </div>
+                {% if s.ou_pct is not none %}
+                <div class="flex items-baseline gap-2 mt-2">
+                    <span class="text-sm font-bold {% if s.ou_pct >= 55 %}text-emerald-400{% elif s.ou_pct >= 45 %}text-yellow-400{% else %}text-red-400{% endif %}">{{ s.ou_pct }}%</span>
+                    <span class="text-xs text-gray-600">O/U {{ s.ou_correct }}/{{ s.ou_total }}</span>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <!-- Today's Picks -->
 <div class="mb-8">
     <div class="flex items-center gap-3 mb-3">
