@@ -117,13 +117,21 @@ async def build_football_features(
         h2h_results=h2h_results,
     )
 
-    # Football-specific features
-    features["home_btts_pct"] = _btts_percentage(home_history, home_team.id)
-    features["away_btts_pct"] = _btts_percentage(away_history, away_team.id)
-    features["home_over25_pct"] = _over_goals_pct(home_history, 2.5)
-    features["away_over25_pct"] = _over_goals_pct(away_history, 2.5)
-    features["home_clean_sheet_pct"] = _clean_sheet_pct(home_history, home_team.id)
-    features["away_clean_sheet_pct"] = _clean_sheet_pct(away_history, away_team.id)
+    # Football-specific features (windowed to last 10 games)
+    features["home_btts_pct"] = _btts_percentage(home_history, home_team.id, 10)
+    features["away_btts_pct"] = _btts_percentage(away_history, away_team.id, 10)
+    features["home_over25_pct"] = _over_goals_pct(home_history, 2.5, 10)
+    features["away_over25_pct"] = _over_goals_pct(away_history, 2.5, 10)
+    features["home_clean_sheet_pct"] = _clean_sheet_pct(home_history, home_team.id, 10)
+    features["away_clean_sheet_pct"] = _clean_sheet_pct(away_history, away_team.id, 10)
+
+    # Draw-specific features
+    features["home_draw_rate"] = _draw_rate(home_history, home_team.id, 10)
+    features["away_draw_rate"] = _draw_rate(away_history, away_team.id, 10)
+    features["combined_draw_rate"] = (
+        features["home_draw_rate"] + features["away_draw_rate"]
+    ) / 2.0
+    features["elo_closeness"] = 1.0 / (1.0 + abs(home_team.elo_rating - away_team.elo_rating))
 
     # Home-only form
     home_at_home = [m for m in home_history if m.home_team_id == home_team.id]
@@ -192,18 +200,24 @@ async def build_football_features(
     return features
 
 
-def _btts_percentage(matches: list[FootballMatch], team_id: int) -> float:
-    """Both teams to score percentage."""
+def _btts_percentage(
+    matches: list[FootballMatch], team_id: int, window: int = 10
+) -> float:
+    """Both teams to score percentage over last N games."""
     finished = [m for m in matches if m.home_score is not None and m.away_score is not None]
+    finished = finished[:window]
     if not finished:
         return 0.5
     btts = sum(1 for m in finished if m.home_score > 0 and m.away_score > 0)
     return btts / len(finished)
 
 
-def _over_goals_pct(matches: list[FootballMatch], threshold: float) -> float:
-    """Percentage of matches with total goals over threshold."""
+def _over_goals_pct(
+    matches: list[FootballMatch], threshold: float, window: int = 10
+) -> float:
+    """Percentage of recent matches with total goals over threshold."""
     finished = [m for m in matches if m.home_score is not None and m.away_score is not None]
+    finished = finished[:window]
     if not finished:
         return 0.5
     over = sum(
@@ -212,9 +226,12 @@ def _over_goals_pct(matches: list[FootballMatch], threshold: float) -> float:
     return over / len(finished)
 
 
-def _clean_sheet_pct(matches: list[FootballMatch], team_id: int) -> float:
-    """Clean sheet percentage for a team."""
+def _clean_sheet_pct(
+    matches: list[FootballMatch], team_id: int, window: int = 10
+) -> float:
+    """Clean sheet percentage for a team over last N games."""
     finished = [m for m in matches if m.home_score is not None and m.away_score is not None]
+    finished = finished[:window]
     if not finished:
         return 0.0
     clean = 0
@@ -224,6 +241,16 @@ def _clean_sheet_pct(matches: list[FootballMatch], team_id: int) -> float:
         elif m.away_team_id == team_id and m.home_score == 0:
             clean += 1
     return clean / len(finished)
+
+
+def _draw_rate(matches: list[FootballMatch], team_id: int, window: int = 10) -> float:
+    """Percentage of recent matches ending in a draw for a team."""
+    finished = [m for m in matches if m.result is not None]
+    finished = finished[:window]
+    if not finished:
+        return 0.0
+    draws = sum(1 for m in finished if m.result == "D")
+    return draws / len(finished)
 
 
 def _halftime_scoring_for_team(

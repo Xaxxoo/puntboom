@@ -12,6 +12,20 @@ import pandas as pd
 # ---------------------------------------------------------------------------
 
 
+def exponential_weighted_avg(values: list[float], alpha: float = 0.3) -> float:
+    """Exponentially weighted average — recent values weighted more heavily.
+
+    alpha controls the decay: higher = more weight on recent games.
+    """
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return float(values[0])
+    weights = [(1 - alpha) ** i for i in range(len(values) - 1, -1, -1)]
+    total_weight = sum(weights)
+    return sum(w * v for w, v in zip(weights, values)) / total_weight
+
+
 def scoring_std_dev(scores: list[int], window: int = 10) -> float:
     """Standard deviation of scores over last N games."""
     if len(scores) < 2:
@@ -247,5 +261,19 @@ def build_base_features(
     # --- Goal difference (2) ---
     features["home_goal_diff_avg"] = home_avg - home_conc
     features["away_goal_diff_avg"] = away_avg - away_conc
+
+    # --- Exponential decay weighted features (4) ---
+    features["home_ewa_scored"] = exponential_weighted_avg(
+        [float(s) for s in team_scores], alpha=0.3
+    )
+    features["away_ewa_scored"] = exponential_weighted_avg(
+        [float(s) for s in opp_scores], alpha=0.3
+    )
+    features["home_ewa_conceded"] = exponential_weighted_avg(
+        [float(s) for s in team_conceded], alpha=0.3
+    )
+    features["away_ewa_conceded"] = exponential_weighted_avg(
+        [float(s) for s in opp_conceded], alpha=0.3
+    )
 
     return features

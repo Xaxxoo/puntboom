@@ -103,15 +103,20 @@ async def _predict_football(session: AsyncSession) -> None:
             if not probs:
                 continue
 
-            # Totals: use regression for xGoals, classifier for O/U probs
+            # Totals: use regression for xGoals, blend classifier/regression for O/U probs
             totals = None
             if has_totals:
                 totals = totals_predictor.predict(features)
             if has_classifier and totals:
                 cls_pred = totals_classifier.predict(features)
                 if cls_pred:
-                    totals["prob_over"] = cls_pred["prob_over"]
-                    totals["prob_under"] = cls_pred["prob_under"]
+                    # 60/40 blend: classifier (trained on O/U labels) + regression CDF
+                    reg_over = totals.get("prob_over", 0.5)
+                    reg_under = totals.get("prob_under", 0.5)
+                    cls_over = cls_pred["prob_over"]
+                    cls_under = cls_pred["prob_under"]
+                    totals["prob_over"] = 0.6 * cls_over + 0.4 * reg_over
+                    totals["prob_under"] = 0.6 * cls_under + 0.4 * reg_under
                     totals["prediction"] = cls_pred["prediction"]
 
             # Look up league name
@@ -203,15 +208,17 @@ async def _predict_basketball(session: AsyncSession) -> None:
             if not probs:
                 continue
 
-            # Basketball totals with 224.5 line
+            # Basketball totals with 224.5 line — 60/40 blend
             totals = None
             if has_totals:
                 totals = totals_predictor.predict(features, line=224.5)
             if has_classifier and totals:
                 cls_pred = totals_classifier.predict(features)
                 if cls_pred:
-                    totals["prob_over"] = cls_pred["prob_over"]
-                    totals["prob_under"] = cls_pred["prob_under"]
+                    reg_over = totals.get("prob_over", 0.5)
+                    reg_under = totals.get("prob_under", 0.5)
+                    totals["prob_over"] = 0.6 * cls_pred["prob_over"] + 0.4 * reg_over
+                    totals["prob_under"] = 0.6 * cls_pred["prob_under"] + 0.4 * reg_under
                     totals["prediction"] = cls_pred["prediction"]
 
             _save_prediction(
@@ -296,15 +303,17 @@ async def _predict_hockey(session: AsyncSession) -> None:
             if not probs:
                 continue
 
-            # Hockey totals with 5.5 line
+            # Hockey totals with 5.5 line — 60/40 blend
             totals = None
             if has_totals:
                 totals = totals_predictor.predict(features, line=5.5)
             if has_classifier and totals:
                 cls_pred = totals_classifier.predict(features)
                 if cls_pred:
-                    totals["prob_over"] = cls_pred["prob_over"]
-                    totals["prob_under"] = cls_pred["prob_under"]
+                    reg_over = totals.get("prob_over", 0.5)
+                    reg_under = totals.get("prob_under", 0.5)
+                    totals["prob_over"] = 0.6 * cls_pred["prob_over"] + 0.4 * reg_over
+                    totals["prob_under"] = 0.6 * cls_pred["prob_under"] + 0.4 * reg_under
                     totals["prediction"] = cls_pred["prediction"]
 
             # Derive league name: euro games store tournament name in season,
@@ -418,6 +427,27 @@ def _save_prediction(
     prob_home = probs.get("H", 0.0)
     prob_draw = probs.get("D") if has_draw else None
     prob_away = probs.get("A", 0.0)
+
+    # Draw probability floor for 3-way sports (football):
+    # If model gives draw < 15% and home/away are within 15% of each other,
+    # boost draw to 15% and re-normalise.
+    if has_draw and prob_draw is not None:
+        draw_floor = 0.15
+        h_a_gap = abs(prob_home - prob_away)
+        if prob_draw < draw_floor and h_a_gap < 0.15:
+            deficit = draw_floor - prob_draw
+            prob_draw = draw_floor
+            # Subtract proportionally from H and A
+            total_ha = prob_home + prob_away
+            if total_ha > 0:
+                prob_home -= deficit * (prob_home / total_ha)
+                prob_away -= deficit * (prob_away / total_ha)
+            # Re-normalise to sum to 1.0
+            total = prob_home + prob_draw + prob_away
+            if total > 0:
+                prob_home /= total
+                prob_draw /= total
+                prob_away /= total
 
     # Determine predicted outcome
     if has_draw:
