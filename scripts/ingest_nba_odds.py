@@ -12,6 +12,20 @@ logging.basicConfig(level=logging.WARNING)
 
 API_KEY = "0700dcb68f4c6cdde453fc35a42327e6"
 
+# Odds API names that differ from BallDontLie
+NAME_ALIASES = {
+    "Los Angeles Clippers": "LA Clippers",
+}
+
+
+async def _find_team(session, name: str) -> BasketballTeam | None:
+    """Find an existing team by name, trying aliases."""
+    canonical = NAME_ALIASES.get(name, name)
+    res = await session.execute(
+        select(BasketballTeam).where(BasketballTeam.name == canonical)
+    )
+    return res.scalar_one_or_none()
+
 
 async def ingest():
     await init_db()
@@ -35,6 +49,7 @@ async def ingest():
 
     async with async_session() as session:
         created = 0
+        skipped = 0
         for g in games:
             ext_id = f'odds_nba_{g["id"]}'
 
@@ -47,37 +62,16 @@ async def ingest():
             home_name = g["home_team"]
             away_name = g["away_team"]
 
-            for team_name in [home_name, away_name]:
-                team_ext = f"odds_nba_{team_name}"
-                team_res = await session.execute(
-                    select(BasketballTeam).where(
-                        BasketballTeam.external_id == team_ext
-                    )
-                )
-                if not team_res.scalar_one_or_none():
-                    team = BasketballTeam(
-                        external_id=team_ext,
-                        name=team_name,
-                        abbreviation=team_name[:10],
-                        conference="NBA",
-                        division=None,
-                    )
-                    session.add(team)
-                    await session.flush()
-
-            home_res = await session.execute(
-                select(BasketballTeam).where(
-                    BasketballTeam.external_id == f"odds_nba_{home_name}"
-                )
-            )
-            away_res = await session.execute(
-                select(BasketballTeam).where(
-                    BasketballTeam.external_id == f"odds_nba_{away_name}"
-                )
-            )
-            home_team = home_res.scalar_one_or_none()
-            away_team = away_res.scalar_one_or_none()
+            home_team = await _find_team(session, home_name)
+            away_team = await _find_team(session, away_name)
             if not home_team or not away_team:
+                missing = []
+                if not home_team:
+                    missing.append(home_name)
+                if not away_team:
+                    missing.append(away_name)
+                print(f"  SKIP: {home_name} vs {away_name} — unknown team(s): {missing}")
+                skipped += 1
                 continue
 
             game_date = datetime.fromisoformat(
@@ -97,7 +91,7 @@ async def ingest():
             print(f"  NBA: {home_name} vs {away_name} ({game_date.strftime('%Y-%m-%d %H:%M')})")
 
         await session.commit()
-        print(f"Created {created} NBA scheduled games")
+        print(f"Created {created} NBA scheduled games ({skipped} skipped)")
 
 
 asyncio.run(ingest())
